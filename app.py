@@ -7,13 +7,16 @@ st.set_page_config(page_title="Supermarket Rating Predictor", page_icon="🛒")
 st.title("🛒 Supermarket Customer Rating Predictor")
 st.write("Fill in the transaction details below to predict the customer rating.")
 
-# ── Load pipeline ──────────────────────────────────────────────────────────────
+# ── Load pipeline steps separately ────────────────────────────────────────────
 @st.cache_resource
-def load_pipeline():
-    return joblib.load("pipeline.pkl")
+def load_steps():
+    pipeline = joblib.load("pipeline.pkl")
+    scaler = pipeline.named_steps["scaler"]
+    model  = pipeline.named_steps["model"]
+    return scaler, model
 
 try:
-    pipeline = load_pipeline()
+    scaler, model = load_steps()
 except FileNotFoundError:
     st.error("pipeline.pkl not found. Make sure it is in the same folder as app.py.")
     st.stop()
@@ -35,11 +38,11 @@ with st.form("predict_form"):
     col1, col2 = st.columns(2)
 
     with col1:
-        unit_cost   = col1.number_input("Unit Price ($)", min_value=0.0, value=55.0, step=0.5)
-        quantity    = col1.number_input("Quantity", min_value=1, value=3, step=1)
-        revenue     = unit_cost * quantity          # auto-computed, shown for clarity
+        unit_cost    = col1.number_input("Unit Price ($)", min_value=0.0, value=55.0, step=0.5)
+        quantity     = col1.number_input("Quantity", min_value=1, value=3, step=1)
+        revenue      = unit_cost * quantity
         st.caption(f"Revenue (auto): **${revenue:.2f}**")
-        branch      = col1.selectbox("Branch", ["A", "B", "C"])
+        branch       = col1.selectbox("Branch", ["A", "B", "C"])
         product_line = col1.selectbox("Product Line", list(PRODUCT_LINE_ENCODING.keys()))
 
     with col2:
@@ -76,8 +79,12 @@ if submitted:
         "payment_method_Ewallet":     1 if payment == "Ewallet" else 0,
     }])
 
-    prediction = pipeline.predict(input_df)[0]
-    prediction = float(max(4.0, min(10.0, prediction)))
+    # Apply scaler only to the 5 columns it was trained on
+    NUM_COLS = ["unit_cost", "revenue", "quantity", "hour", "weekday"]
+    input_df[NUM_COLS] = scaler.transform(input_df[NUM_COLS])
+
+    prediction = float(model.predict(input_df)[0])
+    prediction = max(4.0, min(10.0, prediction))
 
     st.divider()
-    st.metric(label="⭐ Predicted Customer Rating", value=f"{prediction:.2f} / 10")
+    st.metric(label="Predicted Customer Rating", value=f"{prediction:.2f} / 10")
